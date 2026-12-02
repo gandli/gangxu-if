@@ -72,10 +72,20 @@ const server = http.createServer((req, res) => {
 
     const ext = path.extname(file).toLowerCase();
     const type = MIME[ext] || 'application/octet-stream';
+    // 指纹资源一年不可变;HTML 入口永不直接缓存(必须重新校验,304 廉价);
+    // 其余资源 7 天。避免设备上残留损坏 HTML 导致黑屏。
+    const cacheControl = ext === '.html'
+      ? 'no-cache'
+      : urlPath.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=604800';
+    const etag = `"${buf.length.toString(16)}-${Math.floor(fs.statSync(file).mtimeMs).toString(16)}"`;
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
+      return res.end();
+    }
     const headers = {
       'Content-Type': type,
-      // 指纹资源一年;其余(图片/字体/HTML)7 天,仍可复用
-      'Cache-Control': urlPath.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=604800',
+      'Cache-Control': cacheControl,
+      ETag: etag,
     };
 
     if (compressible(type)) {
